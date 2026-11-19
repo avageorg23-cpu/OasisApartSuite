@@ -9,7 +9,7 @@
   <script src="https://www.paypal.com/sdk/js?client-id=sb&currency=USD"></script>
 
   <style>
-    * { box-sizing: border-box; }
+    *, *::before, *::after { box-sizing: border-box; }
 
     :root{
       --pad: clamp(10px, 2.0vw, 18px);
@@ -389,7 +389,6 @@
         </select>
       </span>
 
-      <!-- Selector de pasajeros (opcional/adaptable) -->
       <span class="select-wrap" id="wrap-pasajeros" style="display: none;">
         <select id="pasajeros">
           <option value="2">2 Personas</option>
@@ -411,7 +410,6 @@
       <button type="button" onclick="changeMonth(1)">Mes siguiente</button>
     </div>
 
-    <!-- CONTENEDOR DONDE SE RENDERIZAN LOS 2 MESES (MECÁNICA PORTILLO) -->
     <div id="calendar-container"></div>
 
     <div class="legend">
@@ -442,18 +440,15 @@
   </div>
 
 <script>
-  // =========================
-  // CONFIG OASIS APART SUITE
-  // =========================
   const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyMRb4UqKodrOe9nRfUkTp-6WOTVjJ6iVJhkV956MOPQqBgLeMXyTtkicm0hHDLfv5-qg/exec";
-  const TIPO_CAMBIO_USD = 1000; 
+  const TIPO_CAMBIO_USD = 1000;
 
   const preciosFallback = {
     "Apart 1": { 2: 150000 },
     "Apart 2": { 2: 150000 }
   };
 
-  let preciosDinámicos = JSON.parse(JSON.stringify(preciosFallback));
+  let preciosDinamicos = JSON.parse(JSON.stringify(preciosFallback));
 
   const BG = {
     "default": "https://imgur.com/prdV0Cl.png",
@@ -477,8 +472,8 @@
   function obtenerPrecioBase() {
     const room = document.getElementById("bungalow").value;
     const pax = Number(document.getElementById("pasajeros").value) || 2;
-    if (!preciosDinámicos[room]) return 150000;
-    return preciosDinámicos[room][pax] || preciosDinámicos[room][2] || 150000;
+    if (!preciosDinamicos[room]) return 150000;
+    return preciosDinamicos[room][pax] || preciosDinamicos[room][2] || 150000;
   }
 
   function updatePriceLine(){
@@ -503,7 +498,7 @@
       const response = await fetch(`${APPS_SCRIPT_URL}?action=getPrecios&t=${Date.now()}`);
       const data = await response.json();
       if (data && Object.keys(data).length > 0) {
-        preciosDinámicos = data;
+        preciosDinamicos = data;
         updatePriceLine();
       }
     } catch (e) {
@@ -586,7 +581,6 @@
       const r = await fetch(`${APPS_SCRIPT_URL}?action=getDispo&room=${encodeURIComponent(room)}&t=${Date.now()}`, { cache: "no-store" });
       const rows = await r.json();
       const occupied = new Set();
-      // rows ahora es un array plano de fechas ISO ["2026-11-01", ...]
       if (Array.isArray(rows)) {
         rows.forEach(iso => occupied.add(String(iso).trim()));
       }
@@ -668,6 +662,7 @@
     updatePriceLine();
 
     loadOccupiedForRoom(room, true).then(freshOccupied => {
+      occupiedCache.set(room, freshOccupied);
       freshOccupied.forEach(iso => {
         document.querySelectorAll(`td[data-fecha="${iso}"]`).forEach(td => {
           if (!td.classList.contains("checkin") && !td.classList.contains("checkout")) {
@@ -745,7 +740,7 @@
     
     if (moneda === "ARS") {
       const montoTotal = nights * precioBase;
-      const sena = montoTotal * 0.30; // Seña 30% o total según preferencia
+      const sena = montoTotal * 0.30;
       document.getElementById("amount-info").innerHTML = `
         Precio por noche: ${fmtARS(precioBase)}<br>
         <strong>Total (${nights} noches): ${fmtARS(montoTotal)}</strong><br>
@@ -796,7 +791,7 @@
     }
   }
 
-  async function procesarPagoARS(montoSeña) {
+  async function procesarPagoARS(montoSena) {
     const nombre = document.getElementById("cli-nombre").value.trim();
     const apellido = document.getElementById("cli-apellido").value.trim();
     const contacto = document.getElementById("cli-contacto").value.trim();
@@ -816,17 +811,18 @@
     payBtn.classList.add("disabled");
 
     const room = document.getElementById("bungalow").value;
+    const pax = Number(document.getElementById("pasajeros").value) || 2;
     const payload = {
-      accessToken: "TEST-787adfe5-ad4f-430a-b12b-fcfc40847bc5",
       bungalow: room,
       checkin: selection.checkin,
       checkout: selection.checkout,
+      pasajeros: pax,
       nombre: nombre,
       apellido: apellido,
       contacto: contacto,
       moneda: "ARS",
       noches: selection.nights,
-      montoTotal: montoSeña
+      montoTotal: montoSena
     };
 
     try {
@@ -844,11 +840,13 @@
         console.error("Detalle del error:", result.message);
         payBtn.textContent = result.message ? result.message : "Error en pasarela";
         payBtn.style.background = "#b32a2a";
+        payBtn.classList.remove("disabled");
       }
     } catch (e) {
       console.error("Error:", e);
       payBtn.textContent = "Error de conexión con el servidor";
       payBtn.style.background = "#b32a2a";
+      payBtn.classList.remove("disabled");
     }
   }
 
@@ -857,12 +855,13 @@
     const apellido = document.getElementById("cli-apellido").value.trim();
     const contacto = document.getElementById("cli-contacto").value.trim();
     const room = document.getElementById("bungalow").value;
+    const pax = Number(document.getElementById("pasajeros").value) || 2;
 
     const payload = {
-      accessToken: "TEST-787adfe5-ad4f-430a-b12b-fcfc40847bc5",
       bungalow: room,
       checkin: selection.checkin,
       checkout: selection.checkout,
+      pasajeros: pax,
       nombre: nombre,
       apellido: apellido,
       contacto: contacto,
@@ -893,8 +892,14 @@
     const status = urlParams.get("status");
     const ref = urlParams.get("ref");
 
-    if (status === "success") {
-      alert("¡Pago aprobado con éxito! Tu seña ha sido registrada correctamente. Referencia: " + (ref || "N/A"));
+    if (status) {
+      if (status === "success") {
+        alert("¡Pago aprobado con éxito! Tu reserva ha sido registrada. Referencia: " + (ref || "N/A"));
+      } else if (status === "pending") {
+        alert("Tu pago está pendiente de acreditación. Te avisaremos apenas se confirme. Referencia: " + (ref || "N/A"));
+      } else if (status === "failure") {
+        alert("El pago no se pudo completar. Si necesitás ayuda, escribinos por WhatsApp.");
+      }
       window.history.replaceState({}, document.title, window.location.pathname);
     }
 
